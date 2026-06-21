@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#E67E22">
+  <title>🏍 ツーリングルートビューアー</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    :root {
+      --bg:     #1C2833; --fg:     #ECF0F1; --accent: #E67E22;
+      --panel:  #212F3C; --dark:   #17202A; --btn2:   #2C3E50;
+      --muted:  #7F8C8D; --lgray:  #BDC3C7; --green: #27AE60;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; background: var(--bg); color: var(--fg);
+      font-family: 'Hiragino Sans', 'Meiryo UI', sans-serif; font-size: 14px; }
+
+    /* ── Header ── */
+    #hdr { background: var(--accent); padding: 10px 14px; display: flex;
+      align-items: center; position: sticky; top: 0; z-index: 50; }
+    #hdr h1 { font-size: 15px; color: #fff; font-weight: bold; flex: 1; }
+    #dirty { font-size: 11px; color: #FFE0A0; }
+    #install-btn { background: rgba(255,255,255,.2); color: #fff; border: none;
+      padding: 5px 10px; border-radius: 4px; font-size: 12px; cursor: pointer;
+      margin-left: 8px; display: none; }
+
+    /* ── Stats ── */
+    #stats { background: var(--dark); padding: 5px 12px; font-size: 12px; color: var(--lgray); }
+
+    /* ── Section ── */
+    .sec { background: var(--panel); margin: 8px; border-radius: 6px; overflow: hidden; }
+    .sec-hdr { color: var(--accent); font-weight: bold; font-size: 13px;
+      padding: 8px 12px; border-bottom: 1px solid var(--btn2); }
+
+    /* ── Buttons ── */
+    .btn  { background: var(--accent); color: #fff; border: none; padding: 9px 14px;
+      border-radius: 4px; font-size: 13px; font-family: inherit; cursor: pointer; white-space: nowrap; }
+    .btn2 { background: var(--btn2); color: var(--fg); border: none; padding: 9px 14px;
+      border-radius: 4px; font-size: 13px; font-family: inherit; cursor: pointer; white-space: nowrap; }
+    .btn:active, .btn2:active { opacity: .75; }
+
+    /* ── File area ── */
+    #file-area { padding: 10px 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* ── Row ops ── */
+    #row-ops { padding: 6px 12px 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* ── Table ── */
+    .tbl-wrap { overflow-x: auto; overflow-y: auto; max-height: 260px; }
+    table { width: 100%; border-collapse: collapse; min-width: 380px; }
+    th { background: var(--panel); color: var(--accent); padding: 7px 8px;
+      font-size: 12px; text-align: left; position: sticky; top: 0; z-index: 2; white-space: nowrap; }
+    td { padding: 7px 8px; border-bottom: 1px solid var(--btn2); font-size: 13px; white-space: nowrap; }
+    tr.odd  td { background: #1A252F; }
+    tr.even td { background: var(--bg); }
+    tr.sel  td { background: var(--btn2) !important; }
+    .ebtn { background: var(--btn2); color: var(--fg); border: none;
+      padding: 3px 8px; border-radius: 3px; font-size: 12px; cursor: pointer; }
+
+    /* ── AI ── */
+    #ai-body { padding: 10px 12px 12px; }
+    .prov-row { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+    .prov-row label { display: flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
+    .ai-inp-row { display: flex; gap: 8px; margin-bottom: 8px; }
+    #ai-q { flex: 1; min-width: 0; background: var(--btn2); color: var(--fg); border: none;
+      padding: 9px 10px; border-radius: 4px; font-size: 14px; font-family: inherit; outline: none; }
+    #ai-resp { background: var(--dark); color: var(--fg); padding: 10px; border-radius: 4px;
+      min-height: 72px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+    #ai-st { font-size: 11px; color: var(--muted); margin-top: 6px; }
+    #ai-add { margin-top: 8px; display: none; }
+
+    /* ── Map modal ── */
+    #map-modal { display: none; position: fixed; inset: 0; z-index: 100;
+      background: var(--bg); flex-direction: column; }
+    #map-modal.open { display: flex; }
+    #map-hdr { background: var(--accent); padding: 10px 14px; display: flex;
+      justify-content: space-between; align-items: center; flex-shrink: 0; }
+    #map-hdr span { color: #fff; font-weight: bold; }
+    #lmap { flex: 1; }
+
+    /* ── Modals ── */
+    .mbg { display: none; position: fixed; inset: 0; z-index: 200;
+      background: rgba(0,0,0,.65); align-items: center; justify-content: center; padding: 16px; }
+    .mbg.open { display: flex; }
+    .mbox { background: var(--panel); border-radius: 8px; padding: 20px;
+      width: 100%; max-width: 380px; }
+    .mbox h3 { color: var(--accent); margin-bottom: 14px; font-size: 15px; }
+    .fld { margin-bottom: 11px; }
+    .fld label { display: block; font-size: 11px; color: var(--lgray); margin-bottom: 4px; }
+    .fld input { width: 100%; background: var(--btn2); color: var(--fg); border: none;
+      padding: 10px; border-radius: 4px; font-size: 14px; font-family: inherit; outline: none; }
+    .mbtns { display: flex; gap: 8px; margin-top: 14px; }
+    .mbtns button { flex: 1; }
+    .cb-row { font-size: 12px; color: var(--lgray); display: flex;
+      align-items: center; gap: 6px; margin-top: 5px; cursor: pointer; }
+
+    /* Encoding selector */
+    #enc-sel { background: var(--btn2); color: var(--fg); border: none;
+      padding: 9px 10px; border-radius: 4px; font-size: 13px; font-family: inherit; }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<div id="hdr">
+  <h1>🏍 ツーリングルートビューアー</h1>
+  <span id="dirty"></span>
+  <button id="install-btn" onclick="installPWA()">📲 インストール</button>
+</div>
+<div id="stats">CSVを読み込んでください</div>
+
+<!-- File -->
+<div class="sec">
+  <div class="sec-hdr">📂 ファイル</div>
+  <div id="file-area">
+    <input type="file" id="csv-file" accept=".csv" style="display:none">
+    <button class="btn"  onclick="document.getElementById('csv-file').click()">📂 CSV読み込み</button>
+    <button class="btn2" onclick="dlCsv()">💾 CSV保存</button>
+    <button class="btn"  onclick="openMap()">🗺 地図を開く</button>
+    <select id="enc-sel" title="文字コード">
+      <option value="UTF-8">UTF-8</option>
+      <option value="Shift_JIS">Shift-JIS</option>
+    </select>
+  </div>
+</div>
+
+<!-- Route table -->
+<div class="sec">
+  <div class="sec-hdr">📍 ルート地点</div>
+  <div id="row-ops">
+    <button class="btn2" onclick="addRow()">➕ 追加</button>
+    <button class="btn2" onclick="delRow()">➖ 削除</button>
+    <button class="btn2" onclick="mvUp()">⬆ 上へ</button>
+    <button class="btn2" onclick="mvDn()">⬇ 下へ</button>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr><th>No.</th><th>地点名</th><th>緯度</th><th>経度</th><th>前距離</th><th></th></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- AI -->
+<div class="sec">
+  <div class="sec-hdr">🤖 AI に質問する</div>
+  <div id="ai-body">
+    <div class="prov-row">
+      <label><input type="radio" name="pv" value="claude" checked> Claude</label>
+      <label><input type="radio" name="pv" value="openai"> OpenAI GPT</label>
+      <button class="btn2" style="margin-left:auto;padding:6px 10px;font-size:12px"
+              onclick="openKey()">🔑 APIキー</button>
+    </div>
+    <div class="ai-inp-row">
+      <input id="ai-q" type="text" placeholder="例：おすすめ観光スポットは？"
+             onkeydown="if(event.key==='Enter')sendAI()">
+      <button class="btn" onclick="sendAI()">送信</button>
+      <button class="btn2" onclick="clearAI()" style="padding:8px 10px">🗑</button>
+    </div>
+    <div id="ai-resp"></div>
+    <div id="ai-st">例：ガソリンスタンドはどのあたりにある？</div>
+    <div id="ai-add">
+      <button class="btn" onclick="addAiPts()">
+        📍 提案地点を追加（<span id="ai-cnt">0</span>件）
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Map modal -->
+<div id="map-modal">
+  <div id="map-hdr">
+    <span>🗺 ルートマップ</span>
+    <button class="btn2" onclick="closeMap()">✕ 閉じる</button>
+  </div>
+  <div id="lmap"></div>
+</div>
+
+<!-- Edit modal -->
+<div id="emod" class="mbg">
+  <div class="mbox">
+    <h3>地点を編集</h3>
+    <input type="hidden" id="ei">
+    <div class="fld"><label>地点名</label><input type="text"   id="en"></div>
+    <div class="fld"><label>緯度</label>  <input type="number" id="ela" step="0.000001" inputmode="decimal"></div>
+    <div class="fld"><label>経度</label>  <input type="number" id="elo" step="0.000001" inputmode="decimal"></div>
+    <div class="mbtns">
+      <button class="btn2" onclick="closeEdit()">キャンセル</button>
+      <button class="btn"  onclick="saveEdit()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Key modal -->
+<div id="kmod" class="mbg">
+  <div class="mbox">
+    <h3 id="k-title">API キー設定</h3>
+    <div class="fld">
+      <label id="k-label">APIキー</label>
+      <input type="password" id="k-inp" autocomplete="off">
+    </div>
+    <label class="cb-row">
+      <input type="checkbox" onchange="document.getElementById('k-inp').type=this.checked?'text':'password'">
+      キーを表示
+    </label>
+    <div class="mbtns">
+      <button class="btn2" onclick="closeKey()">キャンセル</button>
+      <button class="btn"  onclick="saveKey()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+let pts = [], sel = null, aiPts = [], keys = {claude:'', openai:''};
+let mapInst = null, deferredInstall = null;
+
+const COLORS = ['#E74C3C','#E67E22','#F1C40F','#2ECC71','#1ABC9C',
+                '#3498DB','#9B59B6','#E91E63','#FF5722','#00BCD4'];
+
+// ── PWA ───────────────────────────────────────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () =>
+    navigator.serviceWorker.register('./sw.js').catch(() => {})
+  );
+}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  document.getElementById('install-btn').style.display = 'block';
+});
+function installPWA() {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  deferredInstall.userChoice.then(() => {
+    deferredInstall = null;
+    document.getElementById('install-btn').style.display = 'none';
+  });
+}
+
+// ── CSV ───────────────────────────────────────────────────────────────────────
+document.getElementById('csv-file').addEventListener('change', function() {
+  const file = this.files[0]; if (!file) return;
+  const enc = document.getElementById('enc-sel').value;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const result = Papa.parse(e.target.result, { header: true, skipEmptyLines: true });
+    const loaded = [];
+    for (const row of result.data) {
+      const name = row.Name || row.name || '';
+      const lat  = row.Latitude || row.latitude || row.lat || '';
+      const lon  = row.Longitude || row.longitude || row.lon || row.lng || '';
+      if (name && lat && lon) {
+        const lv = parseFloat(lat), lnv = parseFloat(lon);
+        if (!isNaN(lv) && !isNaN(lnv)) loaded.push([name.trim(), lv, lnv]);
+      }
+    }
+    if (!loaded.length) { alert('地点データが見つかりませんでした。\n文字コードを変えて再度試してください。'); return; }
+    pts = loaded; sel = null; dirty(false); render();
+  };
+  reader.readAsText(file, enc);
+  this.value = '';
+});
+
+function dlCsv() {
+  if (!pts.length) { alert('データがありません'); return; }
+  let csv = '﻿Name,Latitude,Longitude\n';
+  pts.forEach(p => csv += `${p[0]},${p[1]},${p[2]}\n`);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  a.download = 'ツーリングルート.csv'; a.click();
+}
+
+// ── Distance ──────────────────────────────────────────────────────────────────
+function hav(la1, lo1, la2, lo2) {
+  const R = 6371, r = Math.PI/180;
+  const a = Math.sin((la2-la1)*r/2)**2
+          + Math.cos(la1*r)*Math.cos(la2*r)*Math.sin((lo2-lo1)*r/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+function totDist() {
+  let d = 0;
+  for (let i = 1; i < pts.length; i++) d += hav(pts[i-1][1],pts[i-1][2],pts[i][1],pts[i][2]);
+  return d;
+}
+
+// ── Dirty ─────────────────────────────────────────────────────────────────────
+function dirty(v) {
+  document.getElementById('dirty').textContent = v ? '● 未保存の変更あり' : '';
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function render() {
+  const tb = document.getElementById('tbody');
+  tb.innerHTML = '';
+  pts.forEach((p, i) => {
+    const dist = i === 0 ? '—' : hav(pts[i-1][1],pts[i-1][2],p[1],p[2]).toFixed(1)+' km';
+    const tr = document.createElement('tr');
+    tr.className = i===sel ? 'sel' : i%2===0 ? 'even' : 'odd';
+    tr.onclick = () => { sel = i; render(); };
+    tr.innerHTML =
+      `<td>${i+1}</td><td>${esc(p[0])}</td>` +
+      `<td>${(+p[1]).toFixed(5)}</td><td>${(+p[2]).toFixed(5)}</td>` +
+      `<td>${dist}</td>` +
+      `<td><button class="ebtn" onclick="openEdit(${i});event.stopPropagation()">✏️</button></td>`;
+    tb.appendChild(tr);
+  });
+  const bar = document.getElementById('stats');
+  bar.textContent = pts.length
+    ? `地点数：${pts.length}　総距離（直線合計）：${totDist().toFixed(0)} km`
+    : 'CSVを読み込んでください';
+}
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Row ops ───────────────────────────────────────────────────────────────────
+function addRow() {
+  const pos = sel!==null ? sel+1 : pts.length;
+  pts.splice(pos, 0, ['新しい地点', 0.0, 0.0]);
+  sel = pos; dirty(true); render(); openEdit(pos);
+}
+function delRow() {
+  if (sel===null) { alert('削除する行を選択してください'); return; }
+  if (pts.length<=1) { alert('地点が1件のため削除できません'); return; }
+  if (!confirm(`「${pts[sel][0]}」を削除しますか？`)) return;
+  pts.splice(sel,1); sel = Math.min(sel, pts.length-1); dirty(true); render();
+}
+function mvUp() {
+  if (sel===null||sel===0) return;
+  [pts[sel],pts[sel-1]]=[pts[sel-1],pts[sel]]; sel--; dirty(true); render();
+}
+function mvDn() {
+  if (sel===null||sel>=pts.length-1) return;
+  [pts[sel],pts[sel+1]]=[pts[sel+1],pts[sel]]; sel++; dirty(true); render();
+}
+
+// ── Edit modal ────────────────────────────────────────────────────────────────
+function openEdit(i) {
+  sel=i;
+  document.getElementById('ei').value  = i;
+  document.getElementById('en').value  = pts[i][0];
+  document.getElementById('ela').value = pts[i][1];
+  document.getElementById('elo').value = pts[i][2];
+  document.getElementById('emod').classList.add('open');
+  setTimeout(() => document.getElementById('en').focus(), 100);
+}
+function closeEdit() { document.getElementById('emod').classList.remove('open'); }
+function saveEdit() {
+  const i = parseInt(document.getElementById('ei').value);
+  const name = document.getElementById('en').value.trim();
+  const lat  = parseFloat(document.getElementById('ela').value);
+  const lon  = parseFloat(document.getElementById('elo').value);
+  if (!name||isNaN(lat)||isNaN(lon)) { alert('入力値を確認してください'); return; }
+  pts[i]=[name,lat,lon]; closeEdit(); dirty(true); render();
+}
+
+// ── Map ───────────────────────────────────────────────────────────────────────
+function openMap() {
+  if (!pts.length) { alert('CSVを読み込んでください'); return; }
+  document.getElementById('map-modal').classList.add('open');
+  if (mapInst) { mapInst.remove(); mapInst = null; }
+  mapInst = L.map('lmap').setView([pts[0][1],pts[0][2]], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {attribution:'© OpenStreetMap'}).addTo(mapInst);
+  const coords = pts.map(p => [p[1],p[2]]);
+  L.polyline(coords,{color:'#E67E22',weight:3,dashArray:'6,4'}).addTo(mapInst);
+  pts.forEach((p,i) => {
+    const c = COLORS[i%COLORS.length];
+    L.marker([p[1],p[2]],{icon:L.divIcon({
+      className:'',
+      html:`<div style="background:${c};color:#fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:12px;border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,.4);">${i+1}</div>`,
+      iconSize:[28,28],iconAnchor:[14,14]
+    })}).addTo(mapInst).bindPopup(`<b>${i+1}. ${esc(p[0])}</b>`);
+  });
+  mapInst.fitBounds(L.polyline(coords).getBounds(),{padding:[20,20]});
+}
+function closeMap() { document.getElementById('map-modal').classList.remove('open'); }
+
+// ── Key modal ─────────────────────────────────────────────────────────────────
+function prov() { return document.querySelector('input[name="pv"]:checked').value; }
+function openKey() {
+  const p = prov();
+  document.getElementById('k-title').textContent =
+    p==='claude' ? 'Anthropic API キー設定' : 'OpenAI API キー設定';
+  document.getElementById('k-label').textContent =
+    p==='claude' ? 'APIキー（sk-ant-...）' : 'APIキー（sk-...）';
+  document.getElementById('k-inp').value = keys[p];
+  document.getElementById('k-inp').type  = 'password';
+  document.getElementById('kmod').classList.add('open');
+  setTimeout(() => document.getElementById('k-inp').focus(), 100);
+}
+function closeKey() { document.getElementById('kmod').classList.remove('open'); }
+function saveKey() { keys[prov()] = document.getElementById('k-inp').value.trim(); closeKey(); }
+
+// ── AI ────────────────────────────────────────────────────────────────────────
+function extractPts(text) {
+  const pats = [
+    /```(?:json)?\s*(\[[\s\S]*?\])\s*```/gi,
+    /(?:^|\n)(\[(?:\s*\{[^}]+\}[,\s]*)+\])/g
+  ];
+  for (const pat of pats) {
+    let m; pat.lastIndex = 0;
+    while ((m = pat.exec(text)) !== null) {
+      try {
+        const items = JSON.parse(m[1]);
+        const result = [];
+        for (const p of items) {
+          if (typeof p !== 'object') continue;
+          const name = p.name || p['地点名'] || p.title || '';
+          const lat  = p.lat ?? p.latitude ?? p['緯度'];
+          const lon  = p.lon ?? p.lng ?? p.longitude ?? p['経度'];
+          if (name && lat != null && lon != null) {
+            const lv=parseFloat(lat), lnv=parseFloat(lon);
+            if (!isNaN(lv)&&!isNaN(lnv)) result.push([String(name),lv,lnv]);
+          }
+        }
+        if (result.length) return result;
+      } catch(e) {}
+    }
+  }
+  return [];
+}
+
+function clearAI() {
+  document.getElementById('ai-q').value = '';
+  document.getElementById('ai-resp').innerHTML = '';
+  document.getElementById('ai-st').textContent = '例：ガソリンスタンドはどのあたりにある？';
+  document.getElementById('ai-add').style.display = 'none';
+  aiPts = [];
+}
+
+async function sendAI() {
+  const query = document.getElementById('ai-q').value.trim();
+  if (!query) return;
+  const p = prov(), key = keys[p];
+  if (!key) { openKey(); return; }
+
+  const resp = document.getElementById('ai-resp');
+  const st   = document.getElementById('ai-st');
+  resp.textContent = '回答を生成しています...';
+  st.textContent   = '⏳ AIに問い合わせ中...';
+  document.getElementById('ai-add').style.display = 'none';
+  aiPts = [];
+
+  const system =
+    'あなたは北海道ツーリングのエキスパートアシスタントです。' +
+    'ユーザーのバイクルートについての質問に日本語で答えてください。\n\n' +
+    '立ち寄り地点を提案する場合は、必ず回答の最後に提案する地点を' +
+    'すべてまとめて以下の形式のJSONブロックで出力してください：\n' +
+    '```json\n[{"name":"地点名","lat":緯度,"lon":経度},...]\n```\n' +
+    '緯度・経度は日本国内の実際の座標を小数で記入してください。';
+
+  let context = 'ルートはまだ読み込まれていません。';
+  if (pts.length) {
+    const d = totDist();
+    context = `現在のルート（${pts.length}地点, 総距離約${d.toFixed(0)}km）:\n`
+      + pts.map((p,i)=>`${i+1}. ${p[0]}（緯度:${p[1].toFixed(4)}, 経度:${p[2].toFixed(4)}）`).join('\n');
+  }
+  const userMsg = context + '\n\n質問: ' + query;
+
+  try {
+    let text = '';
+    if (p === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+          'anthropic-dangerous-allow-browser': 'true'
+        },
+        body: JSON.stringify({
+          model: 'claude-opus-4-8', max_tokens: 2048,
+          system, messages: [{role:'user', content:userMsg}]
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || JSON.stringify(data));
+      text = data.content[0].text;
+    } else {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-4o', max_tokens: 2048,
+          messages: [{role:'system',content:system},{role:'user',content:userMsg}]
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || JSON.stringify(data));
+      text = data.choices[0].message.content;
+    }
+
+    resp.textContent = text;
+    aiPts = extractPts(text);
+    if (aiPts.length) {
+      document.getElementById('ai-cnt').textContent = aiPts.length;
+      document.getElementById('ai-add').style.display = 'block';
+      st.textContent = `完了 — ${aiPts.length}件の地点が提案されています`;
+    } else {
+      st.textContent = '完了';
+    }
+  } catch(e) {
+    resp.textContent = 'エラー:\n' + e.message;
+    st.textContent = 'エラー — APIキーまたはネットワークを確認してください';
+  }
+}
+
+function addAiPts() {
+  aiPts.forEach(p => pts.push(p));
+  const cnt = aiPts.length; aiPts = [];
+  document.getElementById('ai-add').style.display = 'none';
+  dirty(true); render();
+  document.getElementById('ai-st').textContent = `${cnt}件の地点をルートに追加しました`;
+}
+</script>
+</body>
+</html>

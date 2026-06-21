@@ -1,0 +1,9 @@
+[tool.flet]
+org = "jp.touringviewer"
+product = "ツーリングルートビューアー"
+description = "バイクツーリングルートの管理・地図表示・AI質問アプリ"
+version = "1.0.0"
+
+[tool.flet.android]
+min_sdk_version = 21
+target_sdk_version = 34
